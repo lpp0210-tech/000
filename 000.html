@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CC Image Background Remover</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        /* 透明棋盤格背景樣式 */
+        .checkerboard {
+            background-image: linear-gradient(45deg, #e5e7eb 25%, transparent 25%), 
+                              linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), 
+                              linear-gradient(45deg, transparent 75%, #e5e7eb 75%), 
+                              linear-gradient(-45deg, transparent 75%, #e5e7eb 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+            background-color: #ffffff;
+        }
+        /* 圖片卡片等比例縮減防止變形 */
+        .card-img {
+            object-fit: cover;
+            height: 160px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans min-h-screen">
+
+    <div class="max-w-[1280px] mx-auto px-4 py-8">
+        
+        <header class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-900 tracking-tight mb-2">CC Image Background Remover</h1>
+            <p class="text-gray-500 text-sm sm:text-base mb-6">搜尋 CC 圖片或上傳本地檔案，選圖，一鍵去背，下載透明 PNG</p>
+            
+            <div class="grid grid-cols-3 gap-3 max-w-2xl mx-auto text-xs sm:text-sm">
+                <div class="bg-white p-3 rounded-xl border border-gray-100 shadow-xs font-medium text-gray-600">Step 1 搜尋或上傳</div>
+                <div class="bg-white p-3 rounded-xl border border-gray-100 shadow-xs font-medium text-gray-600">Step 2 確認圖片</div>
+                <div class="bg-white p-3 rounded-xl border border-gray-100 shadow-xs font-medium text-gray-600">Step 3 去背下載</div>
+            </div>
+        </header>
+
+        <section class="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs mb-8 space-y-4">
+            <div class="flex flex-col sm:flex-row gap-3">
+                <input type="text" id="keywordInput" placeholder="輸入關鍵字，例如 cat、robot、flower" 
+                       class="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm" />
+                <div class="flex gap-2">
+                    <button id="searchBtn" class="flex-1 sm:flex-initial bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-2.5 rounded-xl transition text-sm cursor-pointer whitespace-nowrap">搜尋圖片</button>
+                    <button id="changeBatchBtn" class="flex-1 sm:flex-initial bg-gray-600 hover:bg-gray-700 text-white font-medium px-5 py-2.5 rounded-xl transition text-sm cursor-pointer whitespace-nowrap">換一批</button>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-4 pt-2 border-t border-gray-100 text-sm">
+                <span class="text-gray-400 font-medium shrink-0">或使用本地圖片：</span>
+                <div class="w-full sm:w-auto">
+                    <input type="file" id="localFileInput" accept="image/*" class="hidden" />
+                    <button id="uploadBtn" class="w-full sm:w-auto bg-slate-700 hover:bg-slate-800 text-white font-medium px-5 py-2 rounded-xl transition text-xs sm:text-sm cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                        選擇電腦中的圖片
+                    </button>
+                </div>
+            </div>
+
+            <div class="mt-3 flex items-center justify-between text-xs sm:text-sm font-medium pt-2">
+                <div class="flex items-center gap-2">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-gray-300" id="statusDot"></span>
+                    <span id="statusText" class="text-gray-500">準備就緒</span>
+                </div>
+                <div id="poolCountText" class="text-gray-400 text-xs"></div>
+            </div>
+        </section>
+
+        <section class="mb-8">
+            <div id="imageGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                <div class="col-span-full text-center py-12 bg-gray-100/50 rounded-2xl border border-dashed border-gray-200 text-gray-400 text-sm">
+                    可在上方輸入關鍵字搜尋 CC 圖片，或直接點選「選擇電腦中的圖片」進行去背。
+                </div>
+            </div>
+        </section>
+
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+            <div class="lg:col-span-2 bg-white p-6 rounded-2xl border border-gray-100 shadow-xs flex flex-col">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 pb-4 border-b border-gray-100">
+                    <h3 class="font-bold text-gray-900">去背工作區</h3>
+                    <div class="flex gap-2 w-full sm:w-auto">
+                        <button id="aiRemoveBtn" disabled class="flex-1 sm:flex-initial bg-blue-600 hover:bg-blue-700 text-white disabled:bg-gray-200 disabled:text-gray-400 font-medium px-5 py-2 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed">一鍵去背</button>
+                        <button id="downloadBtn" disabled class="flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white disabled:bg-gray-200 disabled:text-gray-400 font-medium px-5 py-2 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed">下載 PNG</button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+                    <div class="flex flex-col">
+                        <span class="text-xs font-semibold text-gray-400 mb-2">原圖預覽</span>
+                        <div class="flex-1 min-h-[260px] bg-gray-50 border border-gray-100 rounded-xl flex items-center justify-center overflow-hidden relative">
+                            <img id="sourcePreview" class="max-w-full max-h-[350px] object-contain hidden" alt="原圖" />
+                            <div id="sourcePlaceholder" class="text-gray-400 text-xs">請先選擇或上傳圖片</div>
+                        </div>
+                    </div>
+                    <div class="flex flex-col">
+                        <span class="text-xs font-semibold text-gray-400 mb-2">去背後預覽</span>
+                        <div class="flex-1 min-h-[260px] checkerboard border border-gray-100 rounded-xl flex items-center justify-center overflow-hidden relative">
+                            <img id="resultPreview" class="max-w-full max-h-[350px] object-contain hidden" alt="去背結果" />
+                            <div id="resultPlaceholder" class="text-gray-400 text-xs">去背結果會顯示在這裡</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-2xl border border-gray-100 shadow-xs flex flex-col justify-between">
+                <div>
+                    <h3 class="font-bold text-gray-900 mb-1">Canvas 備用工具</h3>
+                    <p class="text-gray-400 text-xs mb-4">AI 失敗時可用，適合白底或單色背景。</p>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <div class="flex justify-between text-xs font-medium text-gray-500 mb-1">
+                                <span>色彩容差範圍</span>
+                                <span id="toleranceVal">20</span>
+                            </div>
+                            <input type="range" id="toleranceSlider" min="1" max="100" value="20" class="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600" />
+                        </div>
+
+                        <button id="fallbackWhiteBtn" disabled class="w-full bg-gray-700 hover:bg-gray-800 disabled:bg-gray-100 text-white disabled:text-gray-400 font-medium py-2 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed">
+                            自動清除白底
+                        </button>
+
+                        <div class="border-t border-dashed border-gray-100 my-2"></div>
+
+                        <button id="pickColorModeBtn" disabled class="w-full bg-gray-700 hover:bg-gray-800 disabled:bg-gray-100 text-white disabled:text-gray-400 font-medium py-2 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed">
+                            開啟點選顏色模式
+                        </button>
+                        <p class="text-[11px] text-gray-400 text-center">開啟後，可直接在左方「原圖預覽」點選要移除的背景色</p>
+                    </div>
+                </div>
+
+                <canvas id="workingCanvas" class="hidden"></canvas>
+            </div>
+        </section>
+
+        <footer class="bg-gray-900 text-gray-300 p-6 rounded-2xl shadow-xs">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div class="space-y-1">
+                    <h4 class="text-sm font-semibold text-white">圖片CC授權宣告標示</h4>
+                    <p id="attributionText" class="text-xs text-gray-400 leading-relaxed max-w-3xl">尚未選擇圖片</p>
+                </div>
+                <button id="copyAttrBtn" disabled class="bg-gray-800 hover:bg-gray-700 disabled:bg-gray-800/40 text-white disabled:text-gray-600 font-medium px-4 py-2 rounded-xl text-xs transition cursor-pointer disabled:cursor-not-allowed whitespace-nowrap">
+                    複製標示
+                </button>
+            </div>
+        </footer>
+
+    </div>
+
+    <script type="module">
+        // 匯入前端網頁專用的 AI 去背套件 (@imgly/background-removal)
+        import { removeBackground } from "https://cdn.jsdelivr.net/npm/@imgly/background-removal/+esm";
+
+        // 全局核心狀態管理
+        let currentKeyword = "";
+        let currentOffset = 0;          // Wikimedia 偏移量
+        let openversePage = 1;          // Openverse 頁碼
+        let fetchedPool = [];           // 當前關鍵字篩選過 (>800x600) 的總圖庫池
+        let displayedImages = [];       // 當前畫面上顯示的 5 張圖
+        let selectedImgData = null;     // 被使用者選取的那張圖片資料對象
+        let pickedColor = null;         // 使用者在點選模式下吸取的 RGB 顏色
+        let isPickingMode = false;      // 是否正在進行點選吸色
+
+        // UI 元件快取
+        const keywordInput = document.getElementById("keywordInput");
+        const searchBtn = document.getElementById("searchBtn");
+        const changeBatchBtn = document.getElementById("changeBatchBtn");
+        const uploadBtn = document.getElementById("uploadBtn");
+        const localFileInput = document.getElementById("localFileInput");
+        
+        const statusDot = document.getElementById("statusDot");
+        const statusText = document.getElementById("statusText");
+        const poolCountText = document.getElementById("poolCountText");
+        const imageGrid = document.getElementById("imageGrid");
+        
+        const aiRemoveBtn = document.getElementById("aiRemoveBtn");
+        const downloadBtn = document.getElementById("downloadBtn");
+        const sourcePreview = document.getElementById("sourcePreview");
+        const resultPreview = document.getElementById("resultPreview");
+        const sourcePlaceholder = document.getElementById("sourcePlaceholder");
+        const resultPlaceholder = document.getElementById("resultPlaceholder");
+        
+        const toleranceSlider = document.getElementById("toleranceSlider");
+        const toleranceVal = document.getElementById("toleranceVal");
+        const fallbackWhiteBtn = document.getElementById("fallbackWhiteBtn");
+        const pickColorModeBtn = document.getElementById("pickColorModeBtn");
+        const workingCanvas = document.getElementById("workingCanvas");
+        const attributionText = document.getElementById("attributionText");
+        const copyAttrBtn = document.getElementById("copyAttrBtn");
+
+        // 初始化繫結事件
+        window.addEventListener("DOMContentLoaded", () => {
+            searchBtn.addEventListener("click", searchImages);
+            changeBatchBtn.addEventListener("click", changeBatch);
+            aiRemoveBtn.addEventListener("click", removeSelectedImageBackground);
+            downloadBtn.addEventListener("click", downloadPNG);
+            copyAttrBtn.addEventListener("click", copyAttribution);
+            fallbackWhiteBtn.addEventListener("click", fallbackWhiteRemove);
+            pickColorModeBtn.addEventListener("click", enablePickColor);
+            sourcePreview.addEventListener("click", pickBackgroundColor);
+            
+            // 點擊自訂上傳按鈕時，觸發隱藏的 file input
+            uploadBtn.addEventListener("click", () => localFileInput.click());
+            localFileInput.addEventListener("change", handleLocalUpload);
+
+            toleranceSlider.addEventListener("input", (e) => {
+                toleranceVal.textContent = e.target.value;
+            });
+
+            // 支援 Enter 鍵直接搜尋
+            keywordInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") searchImages();
+            });
+        });
+
+        /**
+         * 顯示畫面的精簡狀態提示
+         * @param {string} msg - 狀態訊息文字
+         * @param {string} type - 'info' | 'success' | 'error' | 'loading'
+         */
+        function showStatus(msg, type = "info") {
+            statusText.textContent = msg;
+            statusDot.className = "inline-block w-2.5 h-2.5 rounded-full transition-colors duration-300 ";
+            if (type === "loading") statusDot.classList.add("bg-yellow-400", "animate-pulse");
+            else if (type === "success") statusDot.classList.add("bg-emerald-500");
+            else if (type === "error") statusDot.classList.add("bg-red-500");
+            else statusDot.classList.add("bg-blue-500");
+        }
+
+        /**
+         * 處理本地上傳圖片邏輯
+         */
+        function handleLocalUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // 重設先前的線上搜尋選取狀態
+            resetSelection();
+            
+            // 取消線上圖片列表的高亮外框
+            displayedImages.forEach((_, idx) => {
+                const el = document.getElementById(`card-${idx}`);
+                const badge = document.getElementById(`badge-${idx}`);
+                if (el) el.classList.remove("border-blue-500", "ring-2", "ring-blue-100");
+                if (badge) badge.classList.add("hidden");
+            });
+
+            // 為本地檔案建立一個 Object URL
+            const localUrl = URL.createObjectURL(file);
+
+            // 封裝成統一的資料格式物件
+            selectedImgData = {
+                title: file.name,
+                creator: "本地上傳",
+                license: "使用者自備原始圖片",
+                licenseUrl: "#",
+                imageUrl: localUrl,
+                thumbnailUrl: localUrl,
+                sourceUrl: "#",
+                width: 0,  // 後續渲染時會抓取真實尺寸
+                height: 0,
+                provider: "本地檔案"
+            };
+
+            showStatus("已選取本地圖片", "success");
+            
+            // 啟用去背功能與副功能按鈕
+            aiRemoveBtn.disabled = false;
+            fallbackWhiteBtn.disabled = false;
+            pickColorModeBtn.disabled = false;
+
+            // 載入預覽
+            loadSelectedImage();
+        }
+
+        /**
+         * 觸發搜尋主流程
+         */
+        async function searchImages() {
+            const kw = keywordInput.value.trim();
+            if (!kw) {
+                showStatus("請先輸入關鍵字", "error");
+                return;
+            }
+
+            currentKeyword = kw;
+            currentOffset = 0;
+            openversePage = 1;
+            fetchedPool = [];
+            resetSelection();
+
+            showStatus("搜尋中", "loading");
+            imageGrid.innerHTML = `<div class="col-span-full text-center py-12 text-gray-400 text-sm">正在從開放圖庫網羅符合規格之圖片...</div>`;
+
+            try {
+                // 優先調用維基媒體 API
+                let wikiResults = await fetchWikimediaImages(currentKeyword, currentOffset);
+                let filtered = filterImagesBySize(wikiResults);
+                fetchedPool.push(...filtered);
+
+                // 如果維基媒體資料不夠 5 張，啟用備用 Openverse API 補足
+                if (fetchedPool.length < 5) {
+                    let openverseResults = await fetchOpenverseImages(currentKeyword, openversePage);
+                    let filteredOV = filterImagesBySize(openverseResults);
+                    fetchedPool.push(...filteredOV);
+                }
+
+                if (fetchedPool.length === 0) {
+                    showStatus("找不到圖片", "error");
+                    imageGrid.innerHTML = `<div class="col-span-full text-center py-12 text-red-400 text-sm">找不到符合尺寸限制 (800×600) 的圖片，請更換關鍵字再試。</div>`;
+                    return;
+                }
+
+                showStatus(`找到 ${fetchedPool.length} 張候選圖片`, "success");
+                changeBatch(); // 進行首次渲染
+
+            } catch (err) {
+                showStatus("API 搜尋失敗", "error");
+                imageGrid.innerHTML = `<div class="col-span-full text-center py-12 text-red-400 text-sm">搜尋時發生未知錯誤，請重新嘗試。</div>`;
+            }
+        }
+
+        /**
+         * 按下「換一批」時，重整與填充畫面 5 張候選卡片
+         */
+        async function changeBatch() {
+            if (!currentKeyword) {
+                showStatus("請先輸入關鍵字", "error");
+                return;
+            }
+
+            resetSelection();
+
+            // 若池子內剩餘量不足 5 張，嘗試向後端分頁繼續拉取以利不中斷體驗
+            if (fetchedPool.length < 5) {
+                showStatus("載入更多中", "loading");
+                currentOffset += 20;
+                openversePage += 1;
+                try {
+                    let wikiRes = await fetchWikimediaImages(currentKeyword, currentOffset);
+                    fetchedPool.push(...filterImagesBySize(wikiRes));
+                    if (fetchedPool.length < 5) {
+                        let ovRes = await fetchOpenverseImages(currentKeyword, openversePage);
+                        fetchedPool.push(...filterImagesBySize(ovRes));
+                    }
+                } catch(e) {
+                    // 單一 API 失敗不中斷程序
+                }
+            }
+
+            // 擷取前五張顯示
+            displayedImages = fetchedPool.splice(0, 5);
+            poolCountText.textContent = `庫存剩餘候選: ${fetchedPool.length} 張`;
+
+            if (displayedImages.length === 0) {
+                showStatus("找不到圖片", "error");
+                imageGrid.innerHTML = `<div class="col-span-full text-center py-12 text-gray-400 text-sm">已經沒有更多符合的圖片。</div>`;
+                return;
+            }
+
+            renderImageCards();
+            showStatus(`已顯示 ${displayedImages.length} 張圖片`, "info");
+        }
+
+        /**
+         * 讀取 Wikimedia Commons API 圖片
+         */
+        async function fetchWikimediaImages(keyword, offset) {
+            try {
+                const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=filetype:bitmap|image%20${encodeURIComponent(keyword)}&gsrnamespace=6&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=400&gsrlimit=30&gsroffset=${offset}&format=json&origin=*`;
+                const res = await fetch(url);
+                const data = await res.json();
+                
+                const results = [];
+                if (data.query && data.query.pages) {
+                    for (let key in data.query.pages) {
+                        const page = data.query.pages[key];
+                        if (page.imageinfo && page.imageinfo[0]) {
+                            const info = page.imageinfo[0];
+                            const meta = info.extmetadata || {};
+                            
+                            results.push({
+                                title: meta.ImageDescription?.value?.replace(/<[^>]*>/g, '').substring(0, 40) || page.title || "Wikimedia 圖片",
+                                creator: meta.Artist?.value?.replace(/<[^>]*>/g, '') || "未知作者",
+                                license: meta.LicenseShortName?.value || "CC / Public Domain",
+                                licenseUrl: meta.LicenseUrl?.value || "https://commons.wikimedia.org/",
+                                imageUrl: info.url,
+                                thumbnailUrl: info.thumburl || info.url,
+                                sourceUrl: page.descriptionurl || info.url,
+                                width: parseInt(info.width) || 0,
+                                height: parseInt(info.height) || 0,
+                                provider: "Wikimedia Commons"
+                            });
+                        }
+                    }
+                }
+                return results;
+            } catch(e) {
+                return []; 
+            }
+        }
+
+        /**
+         * 讀取 Openverse API 圖片
+         */
+        async function fetchOpenverseImages(keyword, page) {
+            try {
+                const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(keyword)}&page=${page}&page_size=20`;
+                const res = await fetch(url);
+                if (!res.ok) return [];
+                const data = await res.json();
+                
+                if (data && data.results) {
+                    return data.results.map(item => ({
+                        title: item.title ? item.title.substring(0, 40) : "Openverse 圖片",
+                        creator: item.creator || "未知作者",
+                        license: item.license ? item.license.toUpperCase() : "CC",
+                        licenseUrl: item.license_url,
+                        imageUrl: item.url,
+                        thumbnailUrl: item.thumbnail || item.url,
+                        sourceUrl: item.foreign_landing_url || item.url,
+                        width: parseInt(item.width) || 0,
+                        height: parseInt(item.height) || 0,
+                        provider: "Openverse"
+                    }));
+                }
+                return [];
+            } catch(e) {
+                return [];
+            }
+        }
+
+        /**
+         * 篩選符合尺寸要求的圖片 (>= 800x600)
+         */
+        function filterImagesBySize(images) {
+            return images.filter(img => img.width >= 800 && img.height >= 600);
+        }
+
+        /**
+         * 將 5 張圖片資料繪製成 HTML 卡片元件
+         */
+        function renderImageCards() {
+            imageGrid.innerHTML = "";
+            displayedImages.forEach((img, index) => {
+                const card = document.createElement("div");
+                card.id = `card-${index}`;
+                card.className = "bg-white rounded-xl overflow-hidden border border-gray-100 shadow-xs flex flex-col justify-between hover:shadow-md transition relative duration-200";
+                
+                card.innerHTML = `
+                    <div>
+                        <div class="relative bg-gray-50 flex items-center justify-center overflow-hidden">
+                            <img src="${img.thumbnailUrl}" class="card-img" alt="縮圖" onerror="this.src='https://placehold.co/400x300?text=Image+Load+Failed'">
+                            <span id="badge-${index}" class="absolute top-2 left-2 bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full hidden">已選取</span>
+                        </div>
+                        <div class="p-3 space-y-1">
+                            <h4 class="text-xs font-bold text-gray-800 truncate">${img.title}</h4>
+                            <p class="text-[11px] text-gray-400 flex justify-between">
+                                <span>授權: ${img.license}</span>
+                                <span class="font-mono text-gray-500">${img.width}x${img.height}</span>
+                            </p>
+                        </div>
+                    </div>
+                    <div class="p-3 pt-0 flex gap-1.5 text-xs">
+                        <button onclick="window.triggerSelectImage(${index})" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-1.5 rounded-lg transition cursor-pointer text-center">選擇圖片</button>
+                        <a href="${img.sourceUrl}" target="_blank" class="bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium p-1.5 rounded-lg transition text-center flex items-center justify-center" title="查看來源">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                        </a>
+                    </div>
+                `;
+                imageGrid.appendChild(card);
+            });
+        }
+
+        /**
+         * 處理使用者點擊特定線上卡片選擇之動作
+         */
+        function selectImage(index) {
+            // 清除本地上傳的殘留值
+            localFileInput.value = "";
+
+            displayedImages.forEach((_, idx) => {
+                const el = document.getElementById(`card-${idx}`);
+                const badge = document.getElementById(`badge-${idx}`);
+                if (el) el.classList.remove("border-blue-500", "ring-2", "ring-blue-100");
+                if (badge) badge.classList.add("hidden");
+            });
+
+            const activeCard = document.getElementById(`card-${index}`);
+            const activeBadge = document.getElementById(`badge-${index}`);
+            if (activeCard) activeCard.classList.add("border-blue-500", "ring-2", "ring-blue-100");
+            if (activeBadge) activeBadge.classList.remove("hidden");
+
+            selectedImgData = displayedImages[index];
+            showStatus("已選取圖片", "info");
+
+            aiRemoveBtn.disabled = false;
+            fallbackWhiteBtn.disabled = false;
+            pickColorModeBtn.disabled = false;
+
+            loadSelectedImage();
+        }
+        window.triggerSelectImage = selectImage;
+
+        /**
+         * 將被選取圖片（無論線上或本地）載入左側原圖預覽區
+         */
+        function loadSelectedImage() {
+            if (!selectedImgData) return;
+            
+            sourcePlaceholder.classList.add("hidden");
+            sourcePreview.classList.remove("hidden");
+            sourcePreview.src = selectedImgData.imageUrl;
+            
+            resultPreview.classList.add("hidden");
+            resultPlaceholder.classList.remove("hidden");
+            resultPlaceholder.textContent = "去背結果會顯示在這裡";
+            downloadBtn.disabled = true;
+
+            // 渲染與更新下方宣告欄位
+            if (selectedImgData.provider === "本地檔案") {
+                attributionText.textContent = `圖片名稱：${selectedImgData.title} (本地上傳，無須標示 CC 來源)`;
+            } else {
+                attributionText.textContent = `圖片：「${selectedImgData.title}」 / 作者：${selectedImgData.creator} / 授權：${selectedImgData.license} (${selectedImgData.provider}) \n來源網址：${selectedImgData.sourceUrl}`;
+            }
+            copyAttrBtn.disabled = false;
+        }
+
+        /**
+         * 【核心 AI 功能】前端一鍵去背 (支援線上跨域與本地 Blob)
+         */
+        async function removeSelectedImageBackground() {
+            if (!selectedImgData) {
+                showStatus("請先選擇圖片", "error");
+                return;
+            }
+
+            aiRemoveBtn.disabled = true;
+            aiRemoveBtn.textContent = "去背中...";
+            showStatus("正在分析影像...", "loading");
+
+            try {
+                // 獲取 Blob 數據 (如果是本地物件或同網域，直接 fetch 不會有 CORS 問題)
+                const fetchRes = await fetch(selectedImgData.imageUrl);
+                const imgBlob = await fetchRes.blob();
+
+                // 呼叫 AI 模型做前端去背
+                const transparentBlob = await removeBackground(imgBlob);
+                
+                const finalUrl = URL.createObjectURL(transparentBlob);
+                showRemovedResult(finalUrl);
+                showStatus("去背完成", "success");
+
+            } catch (err) {
+                console.error(err);
+                showStatus("圖片無法處理，請換一張", "error");
+                resultPlaceholder.textContent = "AI 去背失敗。如果這是線上圖片，可能受限於該圖庫網站的跨網域(CORS)安全規範。請換一張試試，或使用右側 Canvas 備用工具。";
+            } finally {
+                aiRemoveBtn.textContent = "一鍵去背";
+                aiRemoveBtn.disabled = false;
+            }
+        }
+
+        /**
+         * 展示去背後的結果 URL
+         */
+        function showRemovedResult(url) {
+            resultPlaceholder.classList.add("hidden");
+            resultPreview.classList.remove("hidden");
+            resultPreview.src = url;
+            downloadBtn.disabled = false; 
+        }
+
+        /**
+         * 提供透明背景 PNG 下載功能
+         */
+        function downloadPNG() {
+            if (resultPreview.classList.contains("hidden") || !resultPreview.src) {
+                showStatus("請先去背再下載", "error");
+                return;
+            }
+            const a = document.createElement("a");
+            a.href = resultPreview.src;
+            a.download = "cc-image-removed-background.png";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        /**
+         * 複製授權宣告內容到剪貼簿
+         */
+        function copyAttribution() {
+            const txt = attributionText.textContent;
+            if (!selectedImgData || txt === "尚未選擇圖片") return;
+
+            navigator.clipboard.writeText(txt).then(() => {
+                const origText = copyAttrBtn.textContent;
+                copyAttrBtn.textContent = "已複製！";
+                setTimeout(() => copyAttrBtn.textContent = origText, 2000);
+            }).catch(() => {
+                showStatus("複製標示失敗", "error");
+            });
+        }
+
+        // ==========================================
+        // Canvas 備用去背核心邏輯
+        // ==========================================
+
+        function getCanvasPixels() {
+            const img = sourcePreview;
+            workingCanvas.width = img.naturalWidth;
+            workingCanvas.height = img.naturalHeight;
+            const ctx = workingCanvas.getContext("2d");
+            
+            img.crossOrigin = "Anonymous";
+            ctx.drawImage(img, 0, 0);
+            try {
+                return {
+                    ctx,
+                    imgData: ctx.getImageData(0, 0, workingCanvas.width, workingCanvas.height)
+                };
+            } catch (e) {
+                showStatus("圖片無法處理，請換一張", "error");
+                throw new Error("Canvas CORS 限制，無法讀取像素。");
+            }
+        }
+
+        /**
+         * 備用方案一：白底自動去背
+         */
+        function fallbackWhiteRemove() {
+            try {
+                const { ctx, imgData } = getCanvasPixels();
+                const data = imgData.data;
+                const tolerance = parseInt(toleranceSlider.value) * 2.55; 
+
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i];
+                    const g = data[i+1];
+                    const b = data[i+2];
+                    
+                    if (r >= (255 - tolerance) && g >= (255 - tolerance) && b >= (255 - tolerance)) {
+                        data[i+3] = 0; 
+                    }
+                }
+                
+                ctx.putImageData(imgData, 0, 0);
+                showRemovedResult(workingCanvas.toDataURL("image/png"));
+                showStatus("白底去背完成", "success");
+            } catch(e) {
+                resultPlaceholder.textContent = "該圖片不允許跨域 Canvas 操作，請更換一張圖片，或改上傳本地圖片處理。";
+            }
+        }
+
+        /**
+         * 啟動/關閉點選吸色模式
+         */
+        function enablePickColor() {
+            isPickingMode = !isPickingMode;
+            if (isPickingMode) {
+                pickColorModeBtn.textContent = "請點選左圖背景...";
+                pickColorModeBtn.classList.replace("bg-gray-700", "bg-amber-600");
+                sourcePreview.style.cursor = "crosshair";
+            } else {
+                pickColorModeBtn.textContent = "開啟點選顏色模式";
+                pickColorModeBtn.classList.replace("bg-amber-600", "bg-gray-700");
+                sourcePreview.style.cursor = "default";
+            }
+        }
+
+        /**
+         * 在預覽圖上點擊時提取顏色
+         */
+        function pickBackgroundColor(e) {
+            if (!isPickingMode) return;
+
+            const img = sourcePreview;
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+
+            const rect = img.getBoundingClientRect();
+            const x = Math.floor(((e.clientX - rect.left) / rect.width) * img.naturalWidth);
+            const y = Math.floor(((e.clientY - rect.top) / rect.height) * img.naturalHeight);
+
+            try {
+                const pixel = ctx.getImageData(x, y, 1, 1).data;
+                pickedColor = { r: pixel[0], g: pixel[1], b: pixel[2] };
+                fallbackSelectedColorRemove();
+            } catch(err) {
+                showStatus("吸色失敗，受限於CORS", "error");
+            }
+
+            enablePickColor();
+        }
+
+        /**
+         * 備用方案二：指定色彩容差清除
+         */
+        function fallbackSelectedColorRemove() {
+            if (!pickedColor) return;
+            try {
+                const { ctx, imgData } = getCanvasPixels();
+                const data = imgData.data;
+                const tolerance = parseInt(toleranceSlider.value);
+
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i];
+                    const g = data[i+1];
+                    const b = data[i+2];
+
+                    const diff = Math.sqrt(
+                        Math.pow(r - pickedColor.r, 2) +
+                        Math.pow(g - pickedColor.g, 2) +
+                        Math.pow(b - pickedColor.b, 2)
+                    );
+
+                    if (diff < tolerance * 1.73) { 
+                        data[i+3] = 0;
+                    }
+                }
+
+                ctx.putImageData(imgData, 0, 0);
+                showRemovedResult(workingCanvas.toDataURL("image/png"));
+                showStatus("選色去背完成", "success");
+            } catch(e) {
+                resultPlaceholder.textContent = "該圖片不允許跨域 Canvas 操作，請更換一張圖片，或改上傳本地圖片處理。";
+            }
+        }
+
+        /**
+         * 重設目前選取項目與工作區狀態
+         */
+        function resetSelection() {
+            selectedImgData = null;
+            pickedColor = null;
+            if (isPickingMode) enablePickColor();
+
+            sourcePreview.classList.add("hidden");
+            sourcePreview.src = "";
+            sourcePlaceholder.classList.remove("hidden");
+
+            resultPreview.classList.add("hidden");
+            resultPreview.src = "";
+            resultPlaceholder.classList.remove("hidden");
+            resultPlaceholder.textContent = "去背結果會顯示在這裡";
+
+            aiRemoveBtn.disabled = true;
+            downloadBtn.disabled = true;
+            fallbackWhiteBtn.disabled = true;
+            pickColorModeBtn.disabled = true;
+            
+            attributionText.textContent = "尚未選擇圖片";
+            copyAttrBtn.disabled = true;
+        }
+
+    </script>
+</body>
+</html>
